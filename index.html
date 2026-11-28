@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<meta name="description" content="Personal semester attendance dashboard">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>My Attendance</title>
+<style>
+:root{color-scheme:dark;--bg:#101827}
+*{box-sizing:border-box}
+body{margin:0;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom));background:radial-gradient(circle at 85% 0%,#203d5a,transparent 38%),var(--bg);color:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:620px;margin:0 auto}
+.top{display:flex;justify-content:space-between;align-items:center;margin:18px 2px 16px;font-weight:800;letter-spacing:.08em;font-size:13px;color:#dbeafe}
+.pill{font-size:11px;font-weight:800;color:#a7f3d0;background:#123d37;padding:7px 10px;border-radius:999px}
+.hero{background:linear-gradient(135deg,#1d3850,#17283d);border:1px solid #35516b;border-radius:24px;padding:20px;box-shadow:0 16px 40px #0005}
+.eyebrow{font-size:11px;color:#aec4dc;letter-spacing:.12em;font-weight:700}
+.big{font-size:48px;line-height:1.08;font-weight:850;color:#5eead4;margin:8px 0}
+.sub{font-size:13px;color:#c4d3e4}
+.track,.bar{background:#34475d;border-radius:99px;overflow:hidden}
+.track{height:11px;margin:17px 0 12px}
+.fill{height:100%;background:linear-gradient(90deg,#2dd4bf,#5eead4);border-radius:99px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:18px}
+.stat{background:#102238;border:1px solid #36516b;border-radius:14px;padding:11px}
+.stat b{display:block;font-size:21px}.stat span{font-size:11px;color:#a9bfd5}
+h2{font-size:15px;margin:24px 2px 12px;color:#e2e8f0}
+.subjects{display:grid;gap:10px}
+.subject{background:#18283c;border:1px solid #2d4057;border-radius:17px;padding:14px}
+.head,.meta{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.name{font-size:13px;font-weight:700}.pct{font-size:14px;font-weight:850}
+.bar{height:7px;margin:11px 0 8px}.bar i{display:block;height:100%;border-radius:99px}
+.meta{font-size:11px;color:#9fb2ca}
+.blue{color:#60a5fa}.purple{color:#c084fc}.green{color:#34d399}.yellow{color:#fbbf24}.pink{color:#fb7185}
+.bluebar{background:#60a5fa}.purplebar{background:#c084fc}.greenbar{background:#34d399}.yellowbar{background:#fbbf24}.pinkbar{background:#fb7185}
+.actions{display:flex;gap:8px;margin-top:15px;flex-wrap:wrap}
+.btn{border:1px solid #42617e;background:#203c57;color:#eaf4ff;padding:10px 13px;border-radius:12px;font-weight:700;font-size:12px}
+.status,.foot{font-size:11px;color:#9fb2ca;margin-top:12px;line-height:1.5}
+.note{margin-top:14px;padding:12px;border-radius:13px;background:#3a2d17;border:1px solid #765b28;color:#f8dfaa;font-size:11px;line-height:1.45}
+@media(min-width:520px){.subjects{grid-template-columns:1fr 1fr}.subject:last-child{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><span>🎓 MY ATTENDANCE</span><span class="pill" id="semester">SEMESTER 5</span></div>
+<section class="hero">
+<div class="eyebrow">OVERALL ATTENDANCE</div>
+<div class="big" id="overall">--%</div>
+<div class="sub">Five-subject attendance summary</div>
+<div class="track"><div class="fill" id="overallBar" style="width:0%"></div></div>
+<div class="sub"><b id="attendedText">Loading attendance</b> out of <b id="totalText">-- hours</b></div>
+<div class="stats">
+<div class="stat"><b id="attended">--</b><span>ATTENDED</span></div>
+<div class="stat"><b id="missed" style="color:#fbbf24">--</b><span>MISSED</span></div>
+<div class="stat"><b id="total">--</b><span>TOTAL HOURS</span></div>
+</div>
+</section>
+<h2>Subject-wise performance</h2>
+<section class="subjects" id="subjects"></section>
+<div class="note"><b>Data note:</b> This dashboard reads attendance from your Google Sheet through your Apps Script Web App. Keep the sheet limited to attendance figures; do not store passwords, OTPs or sensitive personal information in it.</div>
+<div class="actions">
+<button class="btn" id="refresh">Refresh from Google Sheet</button>
+<button class="btn" id="install" hidden>Install app</button>
+</div>
+<div class="status" id="status">Connecting to Google Sheets…</div>
+<div class="foot" id="updated">Personal attendance dashboard · Connected data source</div>
+</main>
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbwLe9gZ4UlmiUjxJTbgaPOlcI3nNT2aouL54163AOvRpiIyKfrQ0eLyr5M223Pqax9J9Q/exec";
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+  }[character]));
+}
+
+function render(data) {
+  if (!data || !data.ok) {
+    throw new Error(data && data.error ? data.error : "Invalid API response");
+  }
+
+  const rows = data.subjects || [];
+  let attended = 0;
+  let total = 0;
+
+  rows.forEach(item => {
+    attended += Number(item.attended) || 0;
+    total += Number(item.total) || 0;
+  });
+
+  const percentage = total ? (attended / total) * 100 : 0;
+  const missed = total - attended;
+
+  document.getElementById("overall").textContent = percentage.toFixed(2) + "%";
+  document.getElementById("overallBar").style.width =
+    Math.max(0, Math.min(100, percentage)) + "%";
+  document.getElementById("attended").textContent = attended;
+  document.getElementById("missed").textContent = missed;
+  document.getElementById("total").textContent = total;
+  document.getElementById("attendedText").textContent = attended + " attended";
+  document.getElementById("totalText").textContent = total + " hours";
+  document.getElementById("semester").textContent = data.semester || "ATTENDANCE";
+
+  const colors = ["blue", "purple", "green", "yellow", "pink"];
+  const bars = ["bluebar", "purplebar", "greenbar", "yellowbar", "pinkbar"];
+
+  document.getElementById("subjects").innerHTML = rows.map((item, index) => {
+    const subjectTotal = Number(item.total) || 0;
+    const subjectAttended = Number(item.attended) || 0;
+    const subjectPercentage = subjectTotal ? subjectAttended / subjectTotal * 100 : 0;
+    const subjectMissed = subjectTotal - subjectAttended;
+    const color = colors[index % colors.length];
+    const barColor = bars[index % bars.length];
+
+    return `<article class="subject">
+      <div class="head">
+        <span class="name">${escapeHtml(item.subject)}</span>
+        <span class="pct ${color}">${subjectPercentage.toFixed(2)}%</span>
+      </div>
+      <div class="bar"><i class="${barColor}" style="width:${Math.max(0, Math.min(100, subjectPercentage))}%"></i></div>
+      <div class="meta">
+        <span>${subjectAttended} / ${subjectTotal} hours</span>
+        <span>${subjectMissed} missed</span>
+      </div>
+    </article>`;
+  }).join("");
+
+  document.getElementById("status").textContent =
+    "Connected · Google Sheets data loaded successfully.";
+  document.getElementById("updated").textContent =
+    "Last refreshed: " + (data.updatedAt || new Date().toLocaleString());
+}
+
+function loadSheet() {
+  document.getElementById("status").textContent = "Refreshing attendance…";
+
+  const callbackName = "attendanceCallback_" + Date.now();
+  const script = document.createElement("script");
+
+  window[callbackName] = data => {
+    try {
+      render(data);
+    } catch (error) {
+      document.getElementById("status").textContent = "API error: " + error.message;
+    } finally {
+      delete window[callbackName];
+      script.remove();
+    }
+  };
+
+  script.src = API_URL + "?callback=" + callbackName + "&_=" + Date.now();
+  script.onerror = () => {
+    document.getElementById("status").textContent =
+      "Could not reach Apps Script. Check deployment access and URL.";
+    delete window[callbackName];
+    script.remove();
+  };
+
+  document.body.appendChild(script);
+}
+
+document.getElementById("refresh").addEventListener("click", loadSheet);
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
+
+let installPrompt;
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPrompt = event;
+  document.getElementById("install").hidden = false;
+});
+
+document.getElementById("install").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+});
+
+loadSheet();
+setInterval(loadSheet, 5 * 60 * 1000);
+</script>
+</body>
+</html>
